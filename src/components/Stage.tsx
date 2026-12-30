@@ -1,11 +1,14 @@
 import { Bookmark, Check, Pencil, Play, RefreshCw, RotateCcw, TriangleAlert, X, Wrench } from 'lucide-react'
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { parts } from '../lib/blocks'
 import { modelName } from '../lib/models'
 import type { Attachment, Creation, Kind, Refined, Settings } from '../lib/types'
 import { useApp, useCreation, type Job } from '../store'
 import { Art, useTrueSize } from './Art'
+import { Made, Making, Thumbs } from './Batch'
 import { Player } from './Player'
 import { Save } from './Save'
+import { Rich } from './Spin'
 
 const ratio = (s: Settings) => { const [w, h] = s.resolution.split(' × ').map(Number); return w / h }
 const plain = (r: Refined) => r.parts.map(p => p.text).join('')
@@ -37,7 +40,7 @@ function Yours({ prompt, files = [] }: { prompt: string; files?: Attachment[] })
 }
 function Told({ text, lyrics }: { text?: string; lyrics?: string }) {
   return <>
-    {text && <div className="told"><h3>Refined prompt</h3><p className="new">{text}</p></div>}
+    {text && <div className="told"><h3>Refined prompt</h3><p className="new"><Rich text={text} /></p></div>}
     {lyrics && <div className="sung"><h3>Lyrics</h3><p className="lyrics">{lyrics}</p></div>}
   </>
 }
@@ -51,75 +54,103 @@ function Dream({ kind, settings, awake }: { kind: Kind; settings: Settings; awak
 }
 
 function CheckPrompt({ job }: { job: Extract<Job, { stage: 'check' }> }) {
-  const { refine, make, cancel } = useApp()
+  const { refine, make, cancel, settings: { count } } = useApp()
   const { req, refined, attempt } = job, original = plain(refined)
   const [text, setText] = useState(original)
   const [lyrics, setLyrics] = useState(refined.lyrics)
   const [editing, setEditing] = useState(false)
+  const mix = parts(text), many = count > 1, what = req.kind === 'image' ? (many ? `${count} images` : 'image') : many ? `${count} songs` : 'music'
   return (
     <Frame name={`check ${req.kind}`} label="Check your prompt" onClose={cancel}
       view={<Dream kind={req.kind} settings={req.settings} awake={false} />}
-      caption={<><h2>Check your prompt</h2><p>{req.kind === 'image' ? 'Your image' : 'Your music'} starts when you say so</p></>}
+      caption={<><h2>Check your prompt</h2><p>{mix ? `${mix} ${mix === 1 ? 'part changes' : 'parts change'} by chance, ${many ? `so your ${what} all differ` : 'every time you generate'}` : `Your ${what} ${many ? 'start' : 'starts'} when you say so`}</p></>}
       words={<>
         <Yours prompt={req.prompt} files={req.attachments} />
         <div className="told"><h3>Refined prompt</h3>
           {editing ? <textarea id="refined" aria-label="Refined prompt" value={text} autoFocus onChange={e => setText(e.target.value)} />
-            : <p className="new fresh">{text === original ? refined.parts.map((p, i) => (p.added ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>)) : text}</p>}
+            : <p className="new fresh">{text === original && !mix ? refined.parts.map((p, i) => (p.added ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>)) : <Rich text={text} />}</p>}
+          {editing && mix > 0 && <small className="tip">One choice between {'{ }'} is used each time. Separate them with |</small>}
+          {req.settings.style === 'random' && !mix && !editing && <small className="tip">The AI added no random parts this time. Try again for some.</small>}
         </div>
         {refined.lyrics != null && <div className="sung"><h3>Lyrics</h3>{editing ? <textarea id="lyrics" aria-label="Lyrics" value={lyrics} onChange={e => setLyrics(e.target.value)} /> : <p className="lyrics">{lyrics}</p>}</div>}
       </>}
       foot={<>
         <button className="pill" onClick={() => refine(req, attempt + 1)}><RefreshCw size={15} />Try again</button>
         <button className="pill" onClick={() => setEditing(!editing)}>{editing ? <Check size={15} /> : <Pencil size={15} />}{editing ? 'Done editing' : 'Edit'}</button>
-        <button className="primary" disabled={!text.trim()} onClick={() => make(req, text.trim(), lyrics)}><Play size={16} fill="currentColor" />Looks good, generate</button>
+        <button className="primary" disabled={!text.trim()} onClick={() => make(req, text.trim(), lyrics)}><Play size={16} fill="currentColor" />Looks good, generate{many && <b className="times">×{count}</b>}</button>
       </>} />
   )
 }
 
-function Result({ creation }: { creation: Creation }) {
+function Result({ creation, batch }: { creation: Creation; batch?: string[] }) {
   const app = useApp()
-  const c = useCreation(creation.id) ?? creation, { w, h, onLoadCapture } = useTrueSize(c), r = w / h
+  const list = (batch ?? []).flatMap(id => app.creations.find(c => c.id === id) ?? []), many = list.length > 1
+  // Pictures are compared side by side first. Songs have to be heard one by one.
+  const [chosen, setChosen] = useState<string | null>(many && creation.kind === 'image' ? null : creation.id)
+  const all = many && !list.some(c => c.id === chosen)
+  const picked = list.find(c => c.id === chosen)?.id ?? list[0]?.id ?? creation.id
+  const c = useCreation(picked) ?? creation, { w, h, onLoadCapture } = useTrueSize(c), r = w / h
+  useEffect(() => {
+    if (!many || all) return
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [role=dialog]'))) return
+      const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+      if (step) setChosen(list[(list.findIndex(x => x.id === c.id) + step + list.length) % list.length].id)
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
+  const again = <button className="primary" onClick={() => app.again(c)}><RotateCcw size={16} />Generate again{app.settings.count > 1 && <b className="times">×{app.settings.count}</b>}</button>
+  const change = <button className="pill" onClick={() => app.reuse(c)}><Pencil size={15} />Change</button>
+  if (all) return (
+    <Frame name={`result batch ${c.kind}`} label="Results" onClose={app.cancel}
+      view={<Made list={list} ratio={ratio(c.settings)} onOpen={x => setChosen(x.id)} />}
+      words={<><Yours prompt={c.prompt} /><Told text={(c.template ?? c.refined) === c.prompt && !c.template ? undefined : c.template ?? c.refined} lyrics={c.lyrics} />
+        <p className="meta">{list.length} {c.kind === 'image' ? 'images' : 'songs'} by {c.model ?? modelName(c.modelId)}. Open one to {c.kind === 'image' ? 'see it large' : 'hear it'} and save it.</p></>}
+      foot={<>{change}{again}</>} />
+  )
   return (
-    <Frame name={`result ${c.kind}`} label="Result" onClose={app.cancel}
-      view={c.kind === 'image' ? <div className="pic sized" onLoadCapture={onLoadCapture} style={{ '--r': r } as CSSProperties}><Art c={c} w={Math.round(900 * Math.min(1, r))} h={Math.round(900 / Math.max(1, r))} /></div>
+    <Frame name={`result ${many ? 'batch ' : ''}${c.kind}`} label="Result" onClose={app.cancel}
+      view={c.kind === 'image' ? <div key={c.id} className="pic sized" onLoadCapture={onLoadCapture} style={{ '--r': r } as CSSProperties}><Art c={c} w={Math.round(900 * Math.min(1, r))} h={Math.round(900 / Math.max(1, r))} /></div>
         : <Dream kind="music" settings={c.settings} awake={false} />}
-      caption={c.kind === 'music' && <Player c={c} />}
+      caption={(c.kind === 'music' || many) && <>{c.kind === 'music' && <Player key={c.id} c={c} />}{many && <Thumbs list={list} now={c.id} onPick={x => setChosen(x.id)} onAll={() => setChosen(null)} />}</>}
       words={<><Yours prompt={c.prompt} /><Told text={c.refined === c.prompt ? undefined : c.refined} lyrics={c.lyrics} />
-        <p className="meta">{modelName(c.modelId)}{c.kind === 'image' && `, ${w} × ${h}`}{!c.mediaUrl && <i>Sample result</i>}</p></>}
+        <p className="meta">{c.model ?? modelName(c.modelId)}{c.kind === 'image' && `, ${w} × ${h}`}{!c.mediaUrl && <i>Sample result</i>}</p></>}
       foot={<>
         <button className="icon" title={c.saved ? 'Remove from library' : 'Keep in library'} aria-label={c.saved ? 'Remove from library' : 'Keep in library'} aria-pressed={c.saved} onClick={() => app.toggleSaved(c.id)}><Bookmark size={17} fill={c.saved ? 'currentColor' : 'none'} /></button>
-        <Save c={c} />
-        <button className="pill" onClick={() => app.reuse(c)}><Pencil size={15} />Change</button>
-        <button className="primary" onClick={() => app.again(c)}><RotateCcw size={16} />Generate again</button>
+        <Save c={c} />{change}{again}
       </>} />
   )
 }
 
 export function Stage({ job }: { job: Job }) {
-  const { cancel, retry, missing, setBlocked } = useApp()
+  const { cancel, stop, retry, lacks, setBlocked } = useApp()
   if (job.stage === 'check') return <CheckPrompt key={job.attempt} job={job} />
-  if (job.stage === 'done') return <Result creation={job.creation} />
+  if (job.stage === 'done') return <Result key={job.creation.id} creation={job.creation} batch={job.batch} />
   const { req } = job, image = req.kind === 'image'
   const refined = job.stage === 'refining' || job.refined === req.prompt ? undefined : job.refined
   const yours = <Yours prompt={req.prompt} files={req.attachments} />
-  const stop = <button className="pill" onClick={cancel}>Cancel</button>
+  const slots = job.stage === 'making' ? job.slots : [], many = slots.length > 1, some = slots.some(s => s.creation)
+  const halt = <button className="pill" onClick={stop}>{some ? 'Stop here' : 'Cancel'}</button>
 
   if (job.stage === 'failed') return (
     <Frame name={`failed ${req.kind}`} label="That did not work" role="alert" onClose={cancel}
       view={<TriangleAlert className="oops" size={46} strokeWidth={1.6} />} caption={<><h2>That did not work</h2><p>{job.message}</p></>}
       words={<>{yours}<Told text={refined} lyrics={job.lyrics} /></>}
-      foot={<><button className="pill" onClick={cancel}>Close</button>{missing.length > 0 && <button className="pill" onClick={() => setBlocked(true)}><Wrench size={15} />See what is missing</button>}<button className="primary" onClick={() => retry(job)}><RotateCcw size={16} />Try again</button></>} />
+      foot={<><button className="pill" onClick={cancel}>Close</button>{lacks(job.refined ? 'generate' : 'refine').length > 0 && <button className="pill" onClick={() => setBlocked(job.refined ? 'generate' : 'refine')}><Wrench size={15} />See what is missing</button>}<button className="primary" onClick={() => retry(job)}><RotateCcw size={16} />Try again</button></>} />
   )
   if (job.stage === 'refining') return (
     <Frame name={`refining ${req.kind}`} label="Refining your prompt" onClose={cancel}
       view={<Dream kind={req.kind} settings={req.settings} awake={false} />} caption={<h2>Refining your prompt</h2>}
-      words={<>{yours}<div className="told"><h3>Refined prompt</h3><div className="hush" aria-hidden="true"><i /><i /><i /></div></div></>} foot={stop} />
+      words={<>{yours}<div className="told"><h3>Refined prompt</h3><div className="hush" aria-hidden="true"><i /><i /><i /></div></div></>} foot={halt} />
   )
-  const { stage, value, max } = job.progress
+  const { stage, value, max } = slots[0].progress, ready = slots.filter(s => s.creation).length
+  const title = `Creating your ${image ? (many ? `${slots.length} images` : 'image') : many ? `${slots.length} songs` : 'music'}`
   return (
-    <Frame name={`making ${req.kind}`} label={image ? 'Creating your image' : 'Creating your music'} onClose={cancel}
+    <Frame name={`making ${many ? 'batch ' : ''}${req.kind}`} label={title} onClose={stop}
       live={{ '--done': stage === 'finishing' ? 1 : stage === 'creating' && max ? value / max : 0 } as CSSProperties}
-      view={<Dream kind={req.kind} settings={req.settings} awake />} caption={<h2>{image ? 'Creating your image' : 'Creating your music'}</h2>}
-      words={<>{yours}<Told text={refined} lyrics={job.lyrics} /></>} foot={stop} />
+      view={many ? <Making kind={req.kind} slots={slots} ratio={ratio(req.settings)} /> : <Dream kind={req.kind} settings={req.settings} awake />}
+      caption={<><h2>{title}</h2>{many && <p>{ready} of {slots.length} ready</p>}</>}
+      words={<>{yours}<Told text={many || refined === undefined ? refined : slots[0].text} lyrics={job.lyrics} /></>} foot={halt} />
   )
 }

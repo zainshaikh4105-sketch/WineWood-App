@@ -47,7 +47,7 @@ export const engine = {
       context += '\n' + await doc.file.text()
       if (context.length > 32000) throw new Error('Use up to 32,000 characters of document text.')
     }
-    return call<Refined>('/refine', signal, { ...payload(req), llm: req.llm, provider: req.provider, attempt, context })
+    return call<Refined>('/refine', signal, { ...payload(req), llm: req.llm, provider: req.provider, attempt, context, style: req.settings.style })
   },
 
   async generate({ attachments, ...req }: Request, refined: string, lyrics: string | undefined, seed: number, jobId: string, signal: AbortSignal, report: (p: Progress) => void) {

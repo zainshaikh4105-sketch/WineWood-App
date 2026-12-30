@@ -18,6 +18,8 @@ export function heard(prompt: string): Pick<Settings, 'sound' | 'language'> {
   const sound: Sound = NO_VOICE.test(prompt) ? 'music' : VOICE_ONLY.test(prompt) ? 'voice' : 'both'
   return { sound, language: named(prompt) ?? byScript(prompt) ?? 'English' }
 }
+/** Lyrics written in the prompt itself: marked with [verse] or the like, or simply several lines. */
+export const hasLyrics = (prompt: string) => /\[(?:intro|verse|pre-?chorus|chorus|hook|bridge|outro)[^\]]*\]/i.test(prompt) || prompt.split('\n').filter(l => l.trim()).length >= 4
 /** The language of finished lyrics, when their letters show it. */
 export const sungIn = (lyrics: string | undefined, language: string) => {
   const seen = lyrics && byScript(lyrics)

@@ -7,7 +7,7 @@ from PIL import Image
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -98,6 +98,35 @@ class Pipeline(unittest.TestCase):
         r = self.client.post("/api/refine", json=dict(self.req, llm="api", provider="b"))
         self.assertEqual(r.json()["parts"][0]["text"], "city lights")
         self.assertNotIn("/prompt", self.calls)
+
+    def test_refining_with_random_parts(self):
+        told = []
+        answer = "A fox in a {snowy|misty|sunny} forest"
+        async def post(client, url, **kwargs):
+            told.append(kwargs["json"])
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"prompt": answer})}}]})
+        with patch.object(main, "post", post):
+            r = self.client.post("/api/refine", json=dict(self.req, llm="api", provider="b", style="random"))
+            self.assertEqual(r.json()["parts"][0]["text"], answer)
+            self.assertIn("curly braces", told[0]["messages"][0]["content"])
+            self.client.post("/api/refine", json=dict(self.req, llm="api", provider="b"))
+            self.assertNotIn("curly braces", told[1]["messages"][0]["content"])
+            self.assertNotIn("style", json.loads(told[1]["messages"][1]["content"]))
+        self.assertEqual(self.client.post("/api/refine", json=dict(self.req, llm="api", style="wild")).status_code, 422)
+
+    def test_automatic_refiner_without_advertised_chat(self):
+        def ask(names):
+            used = []
+            async def post(client, url, **kwargs):
+                used.append(kwargs["json"]["model"])
+                return httpx.Response(200, json={"choices": [{"message": {"content": '{"prompt": "x"}'}}]})
+            entries = {"entries": [{"id": n, "capabilities": []} for n in names]}
+            with patch.object(main, "post", post), patch.object(main, "models", AsyncMock(return_value=entries)):
+                status = self.client.post("/api/refine", json=dict(self.req, llm="api")).status_code
+            return status, used
+        self.assertEqual(ask(["flux-1", "llama-3", "auto"]), (200, ["auto"]))
+        self.assertEqual(ask(["flux-1", "whisper-1", "llama-3"]), (200, ["llama-3"]))
+        self.assertEqual(ask(["flux-1"]), (422, []))
 
     def test_local_review_then_render(self):
         self.assertEqual(self.client.post("/api/refine", json=dict(self.req, llm="local")).status_code, 200)

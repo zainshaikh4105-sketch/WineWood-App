@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Composer } from '../components/Composer'
 import { Name } from '../components/Logo'
 import { SettingsPanel } from '../components/SettingsPanel'
@@ -6,13 +6,16 @@ import { Stage } from '../components/Stage'
 import { useApp } from '../store'
 
 export function Home() {
-  const { job } = useApp()
+  const { job, menu } = useApp()
   const active = !!job
   // The panel starts open, and tucks itself away while there is a result to look at.
   const [idlePanel, setIdlePanel] = useState(true)
   const [workPanel, setWorkPanel] = useState(false)
   const panel = active ? workPanel : idlePanel
   const toggle = () => (active ? setWorkPanel(!workPanel) : setIdlePanel(!idlePanel))
+
+  // The lists live in the panel, so asking for one opens it.
+  useEffect(() => { if (menu) { setIdlePanel(true); setWorkPanel(true) } }, [menu])
 
   // The prompt box moves when a result appears or closes: slide it there from where it was.
   const row = useRef<HTMLDivElement>(null), last = useRef({ top: 0, active })

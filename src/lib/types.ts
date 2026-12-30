@@ -12,7 +12,10 @@ export interface Settings {
   sound: Sound
   language: string
   length: number
-  refine: boolean
+  /** How many to make at once, 1 to 8. */
+  count: number
+  /** What Refine writes: one finished prompt, or one with random parts, see blocks.ts. */
+  style: 'normal' | 'random'
   /** Show the refined prompt and wait before making anything. */
   check: boolean
   enhance: boolean
@@ -44,6 +47,8 @@ export interface Creation {
   kind: Kind
   prompt: string
   refined: string
+  /** The prompt with its random parts still open, when it had any. */
+  template?: string
   lyrics?: string
   agentId: string
   modelId: string

@@ -1,6 +1,6 @@
 # WineWood
 
-A local AI creation studio for images and music. Write a prompt in your own words, an optional LLM refines it, you check it, and a model on your computer makes the result.
+A local AI creation studio for images and music. Write a prompt in your own words, let an LLM refine it if you like, and a model on your computer makes the result, up to eight at a time.
 
 Built with [Tauri 2](https://tauri.app), React and TypeScript.
 
@@ -40,7 +40,7 @@ npm run tauri build
 
 Open **Settings**. The **Setup** part shows what is running and what is missing, with a link or a step for each. Paste your FreeLLMAPI key there and press **Connect**: WineWood checks it, keeps it on your computer in `backend/.env`, and uses it right away. You do not have to edit any file. If something is missing when you press Generate, WineWood lists it first and keeps your prompt.
 
-**Music without a big graphics card:** choose **Music**, open **Model** beside the prompt and pick **Auto** under FreeLLMAPI. WineWood looks for a music model among the ones FreeLLMAPI offers. To always use one of them, type its name in **Models**. FreeLLMAPI lists text-to-speech for audio, which only reads text aloud, so WineWood says so if it finds no music model there.
+**Music without a big graphics card:** choose **Music**, open **Model** in Generation Settings and pick **Auto** under FreeLLMAPI. WineWood looks for a music model among the ones FreeLLMAPI offers. To always use one of them, type its name in **Models**. FreeLLMAPI lists text-to-speech for audio, which only reads text aloud, so WineWood says so if it finds no music model there.
 
 **Voice, language and length:** say what you want in the prompt, such as "instrumental" or "in Hindi". The length in Generation Settings is used every time you generate, also with Generate again.
 
@@ -65,6 +65,9 @@ Open **Settings**. The **Setup** part shows what is running and what is missing,
 | `src/components`, `src/pages` | The screens |
 | `src/components/Progress.tsx` | The progress bar on the right, fed by `GET /api/jobs/{jobId}` |
 | `src/components/Backdrop.tsx` | The moving background. It stays still when the system asks for less motion |
+| `src/lib/ideas.ts` | The example prompts in the empty prompt box. Tab takes the one on show. Add more, one per line |
+| `src/lib/blocks.ts` | Random parts of a prompt, written `{snowy\|misty\|sunny}`. Each generation gets its own mix |
+| `src/components/RefineDialog.tsx` | The window behind the Refine button |
 | `src/lib/song.ts` | Reads voice, instrumental and language from the words of the prompt |
 | `src/styles.css` | Light and dark themes. All colors are at the top |
 | `src-tauri` | The desktop shell, with the graphics card check |

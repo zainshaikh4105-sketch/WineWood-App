@@ -1,4 +1,4 @@
-import { AudioLines, Check, ChevronDown, Cloud, Cpu, ExternalLink, KeyRound, Palette, PartyPopper, Play, Server, type LucideIcon } from 'lucide-react'
+import { AudioLines, Check, ChevronDown, Cloud, Cpu, ExternalLink, KeyRound, Palette, PartyPopper, Play, Server, WandSparkles, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { tellHelper, type Service, type ServiceId, type Step } from '../lib/setup'
 import { useApp } from '../store'
@@ -62,20 +62,20 @@ export function ServiceCard({ s, open: first, needed }: { s: Service; open: bool
   )
 }
 
-/** Opens when Generate is pressed before everything it needs is there. */
+/** Opens when Generate or Refine is pressed before everything it needs is there. */
 export function MissingDialog() {
   const app = useApp()
-  const { blocked, setBlocked, missing, kind } = app
+  const { blocked, setBlocked, lacks, kind } = app, missing = blocked ? lacks(blocked) : []
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (blocked) ref.current?.showModal(); else ref.current?.close() }, [blocked])
-  const leave = (then?: () => void) => { setBlocked(false); then?.() }
+  const leave = (then?: () => void) => { setBlocked(null); then?.() }
   const n = missing.length
   return (
-    <dialog ref={ref} className="card missing" aria-label="What is missing" onClose={() => setBlocked(false)}>
+    <dialog ref={ref} className="card missing" aria-label="What is missing" onClose={() => setBlocked(null)}>
       {blocked && <>
         <span className="face big">{n ? kind === 'image' ? <Palette size={24} /> : <AudioLines size={24} /> : <PartyPopper size={24} />}</span>
         <h2>{n ? `${n === 1 ? 'One thing is' : `${n} things are`} missing` : 'Everything is ready'}</h2>
-        <p className="lead">{n ? `Set ${n === 1 ? 'this' : 'these'} up to make your ${kind === 'image' ? 'image' : 'music'}. Your prompt stays in the box, and this list updates on its own.` : 'You can make it now.'}</p>
+        <p className="lead">{n ? `Set ${n === 1 ? 'this' : 'these'} up to ${blocked === 'refine' ? 'refine your prompt' : `make your ${kind === 'image' ? 'image' : 'music'}`}. Your prompt stays in the box, and this list updates on its own.` : blocked === 'refine' ? 'You can refine it now.' : 'You can make it now.'}</p>
         <ul>{missing.map((m, i) => ('steps' in m
           ? <ServiceCard key={m.id} s={m} open={i === 0} needed />
           : <li key={m.id} className="svc todo"><div className="svc-head"><span className="face">{m.id === 'refiner' ? <Cpu size={19} /> : <Palette size={19} />}</span>
@@ -83,9 +83,9 @@ export function MissingDialog() {
             <button className="primary" onClick={() => leave(() => app.setMenu(m.id))}>Choose</button></div></li>))}</ul>
         <footer>
           {missing.some(m => m.id === 'comfy') && <button className="link" onClick={() => app.useModel(kind, 'cloud:')}>Use FreeLLMAPI instead</button>}
-          {missing.some(m => m.id === 'gateway' || m.id === 'ollama') && app.settings.refine && !(app.model[kind].startsWith('cloud:') && app.llm === 'api') && <button className="link" onClick={() => app.setSettings({ refine: false })}>Skip refining</button>}
+          {n > 0 && blocked === 'refine' && !lacks('generate').length && <button className="link" onClick={() => leave(() => app.act('generate'))}>Generate without refining</button>}
           <button className="pill" onClick={() => leave()}>{n ? 'Not now' : 'Close'}</button>
-          {!n && <button className="primary" autoFocus onClick={() => leave(app.submit)}><Play size={16} fill="currentColor" />Generate</button>}
+          {!n && <button className="primary" autoFocus onClick={() => leave(() => app.act(blocked))}>{blocked === 'refine' ? <><WandSparkles size={16} />Refine</> : <><Play size={16} fill="currentColor" />Generate</>}</button>}
         </footer></>}
     </dialog>
   )

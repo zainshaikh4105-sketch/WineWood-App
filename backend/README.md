@@ -35,7 +35,7 @@ The graphs are built in Python. No JSON import is needed. Compare with the upstr
 
 **Local refinement** uses Ollama at http://127.0.0.1:11434. Set OLLAMA_MODEL to an installed chat model with JSON output support. The UI passes the selected tag. OLLAMA_MODEL is only a fallback for legacy API calls without a provider. Keep one backend worker. WineWood checks the ComfyUI queue, requests model eviction, runs Ollama, requests unload and checks /api/ps before allowing generation. ComfyUI cleanup is asynchronous. Its /free response does not certify actual VRAM reclamation. Watch GPU memory during the first real test. Use a dedicated instance because /free affects cached models across that instance.
 
-**Cloud refinement** uses an OpenAI-compatible gateway. FASTLLM_URL overrides FREELLMAPI_URL and defaults to http://127.0.0.1:3001. Use the root or /v1 URL. FASTLLM_KEY overrides FREELLMAPI_API_KEY. Settings lists IDs returned by /v1/models?available=true. Auto uses advertised chat capabilities. Select a specific refiner if its gateway omits metadata. The gateway receives the brief, settings and enabled text excerpts. Review the destination shown in Setup before saving a key. On Windows the API stores newly saved keys in Credential Manager. On other platforms it atomically updates a user-only .env file.
+**Cloud refinement** uses an OpenAI-compatible gateway. FASTLLM_URL overrides FREELLMAPI_URL and defaults to http://127.0.0.1:3001. Use the root or /v1 URL. FASTLLM_KEY overrides FREELLMAPI_API_KEY. Settings lists IDs returned by /v1/models?available=true. Auto uses advertised chat capabilities. When the gateway omits them, Auto tries its own `auto` model, then the first name that does not look like an image, audio or embedding model. The gateway receives the brief, settings and enabled text excerpts. Review the destination shown in Setup before saving a key. On Windows the API stores newly saved keys in Credential Manager. On other platforms it atomically updates a user-only .env file.
 
 **Image size** uses integer settings.width and settings.height (legacy clients can send settings.resolution as "WIDTH × HEIGHT"), from 256 pixels a side up to 12 megapixels. sizes.py picks the size to draw at: up to 4 megapixels for HiDream, about 1 for SDXL and cloud models, and a small first pass followed by a second one at about 1 megapixel for SD 1.x. The result is then resized to exactly what was asked. For cloud: and any ratio but square, the models in SHAPED are tried first because they draw the shape they are asked for. If none is available, the gateway picks one and the shape is trimmed out of a square. When a provider refuses the size, one more request goes out without any. The first successful image is used. Provider failures return a sanitized error.
 
@@ -45,7 +45,11 @@ The graphs are built in Python. No JSON import is needed. Compare with the upstr
 
 **Updates:** started by start.cmd, the API ends with code 75 when its files change and nothing is being made, and start.cmd starts it again. /api/health reports current. Raise VERSION in fresh.py together with API in src/lib/setup.ts when the interface needs something new.
 
-## Desktop API v6
+## Desktop API v7
+
+POST /api/refine takes style. normal returns one finished prompt. random returns a prompt in which details that can vary are written as {a|b|c}. The desktop picks one choice from each group for every generation, so /api/jobs only ever receives finished prompts. For several generations it submits one job each, with its own seed.
+
+Agents are not used in refinement yet. The place for them is the directive in refine() in main.py. Send agentId from payload() in src/lib/engine.ts when they are ready.
 
 | Request | Behavior |
 |---|---|

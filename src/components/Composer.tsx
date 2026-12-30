@@ -1,9 +1,11 @@
-import { FileText, Image, Music, Play, Plus, Sparkles, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, type ChangeEvent } from 'react'
+import { FileText, Image, Music, Play, Plus, Sparkles, WandSparkles, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
+import { nextIdea } from '../lib/ideas'
+import { hasLyrics, heard } from '../lib/song'
 import type { Attachment, Kind } from '../lib/types'
 import { useApp } from '../store'
 import { Glide } from './Glide'
-import { AgentPicker, ModelPicker, RefinerPicker } from './Pickers'
+import { RefineDialog } from './RefineDialog'
 import { usePopover } from './usePopover'
 
 const KINDS: [Kind, string, typeof Image][] = [['image', 'Image generation', Image], ['music', 'Music generation', Music]]
@@ -33,33 +35,31 @@ function Attach() {
   )
 }
 
-const IDEAS: Record<Kind, string[]> = {
-  image: ['A beautiful sunset over the mountains', 'A cozy cafe on a rainy street', 'Biryani on a brass plate, top view', 'A fox in a snowy forest at dawn', 'Logo for a small flower shop'],
-  music: ['A birthday song for my sister', 'Soft piano for a rainy evening', 'A road trip song with big drums', 'Lofi beats for late study nights', 'A slow love song with guitar'],
-}
-/** Types example prompts into the empty box, one after another. */
+/** Types example prompts into the empty box, one after another. Returns the one on show. */
 function useIdeas(box: React.RefObject<HTMLTextAreaElement | null>, kind: Kind, empty: boolean) {
+  const now = useRef('')
   useEffect(() => {
     const show = (t: string) => { if (box.current) box.current.placeholder = `Enter your prompt...\ne.g.  ${t}` }
-    const list = IDEAS[kind]
-    show(list[0])
-    if (!empty || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    let idea = 0, n = list[0].length, back = false, t = 0
+    if (!empty) return
+    now.current = nextIdea(kind)
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { show(now.current); return }
+    let n = 0, back = false, t = 0
     const tick = () => {
-      let wait = back ? 16 : 46
-      if (!back && n === list[idea].length) { back = true; wait = 2600 }
-      else if (back && n === 0) { back = false; idea = (idea + 1) % list.length; wait = 260 }
-      else { n += back ? -1 : 1; show(list[idea].slice(0, n)) }
+      let wait = back ? 13 : 40
+      if (!back && n === now.current.length) { back = true; wait = 3200 }
+      else if (back && n === 0) { back = false; now.current = nextIdea(kind); wait = 240 }
+      else { n += back ? -1 : 1; show(now.current.slice(0, n)) }
       t = window.setTimeout(tick, wait)
     }
     tick()
     return () => clearTimeout(t)
   }, [box, kind, empty])
+  return now
 }
 
 export function Composer() {
   const app = useApp()
-  const { kind, prompt, setPrompt, files, setFiles, photoMode, setMode, job, submit } = app
+  const { kind, prompt, setPrompt, files, setFiles, photoMode, setMode, job, act, settings } = app
   const box = useRef<HTMLTextAreaElement>(null)
   const busy = job?.stage === 'refining' || job?.stage === 'making'
   useEffect(() => { if (matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true }) }, [])
@@ -70,7 +70,14 @@ export function Composer() {
     const tall = el.scrollHeight
     el.style.height = was; void el.offsetHeight; el.style.transition = ''; el.style.height = `${tall}px`
   }, [prompt, kind])
-  useIdeas(box, kind, !prompt)
+  const idea = useIdeas(box, kind, !prompt)
+  const [asking, setAsking] = useState(false)
+  const useIdea = () => {
+    setPrompt(idea.current); box.current?.focus()
+    box.current?.parentElement?.animate([{ opacity: 0.2, translate: '10px 0', filter: 'blur(3px)' }, { opacity: 1, translate: '0 0', filter: 'none' }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+  }
+  // Without lyrics a song has no words to sing, and the refiner is what writes them.
+  const wordless = kind === 'music' && !!prompt.trim() && heard(prompt).sound !== 'music' && !hasLyrics(prompt)
   const shown = files.filter(f => kind === 'image' || f.type === 'document')
   const drop = (f: Attachment) => { if (f.url) URL.revokeObjectURL(f.url); setFiles(files.filter(x => x !== f)) }
 
@@ -83,11 +90,15 @@ export function Composer() {
           <Sparkles className="spark" size={25} fill="currentColor" strokeWidth={1.2} />
           <textarea ref={box} id="prompt" value={prompt} aria-label="Your prompt" onChange={e => setPrompt(e.target.value)}
             enterKeyHint="send"
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }} />
+            aria-describedby="tip"
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); act('generate') }
+              if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !prompt) { e.preventDefault(); useIdea() } }} />
         </div>
         {shown.length > 0 && (
           <div className="files">
             {shown.map(f => <span key={f.id} className="file">{f.url ? <img src={f.url} alt="" /> : <FileText size={16} />}<span>{f.name}</span><button aria-label={`Remove ${f.name}`} onClick={() => drop(f)}><X size={13} /></button></span>)}
+            {shown.some(f => f.type === 'document') && <small>Documents are read when you tap Refine.</small>}
             {photoMode === 'edit' && <small>Describe what to change in this photo.</small>}
             {photoMode && photoMode !== 'edit' && (
               <Glide className="seg small" role="group" aria-label="What to do with the photos">
@@ -101,10 +112,17 @@ export function Composer() {
           <Glide className="kinds" role="group" aria-label="What to create">
             {KINDS.map(([k, label, Icon]) => <button key={k} className={kind === k ? 'on' : ''} aria-label={label} title={label} aria-pressed={kind === k} onClick={() => app.set({ kind: k })}><Icon size={18} /></button>)}
           </Glide>
-          <div className="picks"><AgentPicker /><RefinerPicker /><ModelPicker /></div>
-          <button className="primary" disabled={!prompt.trim() || busy} onClick={submit} title="Enter to generate, Shift + Enter for a new line"><Play size={16} fill="currentColor" />Generate</button>
+          <span id="tip" className="tip-row">
+            {!prompt ? <button className="hint" onMouseDown={e => e.preventDefault()} onClick={useIdea}><kbd>Tab</kbd><span><i>to </i>use this idea</span></button>
+              : wordless ? <button className="hint" onClick={() => setAsking(true)}><WandSparkles size={13} /><span>Refine writes the lyrics</span></button> : null}
+          </span>
+        </div>
+        <div className="acts">
+          <button className="primary refine" disabled={busy} onClick={() => setAsking(true)} aria-haspopup="dialog" title="Let the AI improve your prompt first"><WandSparkles size={16} />Refine</button>
+          <button className="primary" disabled={!prompt.trim() || busy} onClick={() => act('generate')} title="Enter to generate, Shift + Enter for a new line"><Play size={16} fill="currentColor" />Generate{settings.count > 1 && <b className="times" key={settings.count}>×{settings.count}</b>}</button>
         </div>
       </section>
+      <RefineDialog open={asking} onClose={() => setAsking(false)} />
     </>
   )
 }

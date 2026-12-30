@@ -28,7 +28,7 @@ export const askCloud = (signal: AbortSignal): Promise<{ cloud: Cloud; list: str
 export const looksLikeKey = (s: string) => /^(cf[a-z]{2}_|sk-|freellmapi-|hf_|gsk_|AIza|bearer\s)/i.test(s.trim())
 
 /** The API version these screens need. Raise it together with VERSION in backend/fresh.py. */
-const API = 6
+const API = 7
 const outdated = ({ catalog, off }: Known) => !off && (catalog.version ?? 0) < API
 
 export type ServiceId = 'api' | 'ollama' | 'gateway' | 'comfy'
@@ -85,7 +85,7 @@ export function services(known: Known): Record<ServiceId, Service> {
 }
 
 /** Everything that would stop this prompt from becoming an image or a song, in the order to fix it. */
-export function missing(known: Known, want: { kind: Kind; refine: boolean; llm: 'local' | 'api'; ollama: string; model: string }): Missing[] {
+export function missing(known: Known, want: { kind: Kind; refine: boolean; llm: 'local' | 'api'; ollama: string; /** Left out when nothing is made yet. */ model?: string }): Missing[] {
   const all = services(known), has = (k: Kind | 'llm', id: string) => known.catalog.models.some(m => m.kind === k && m.id === id)
   if (known.off || outdated(known)) return [all.api]
   const list: Missing[] = [], cloudBad = known.cloud !== 'ok' && known.cloud !== 'unknown'
@@ -93,9 +93,9 @@ export function missing(known: Known, want: { kind: Kind; refine: boolean; llm: 
     if (!all.ollama.ok) list.push(all.ollama)
     else if (!has('llm', want.ollama)) list.push({ id: 'refiner', kind: want.kind })
   }
-  const cloudModel = isCloud(want.model)
+  const cloudModel = want.model !== undefined && isCloud(want.model)
   if (cloudBad && (cloudModel || (want.refine && want.llm === 'api'))) list.push(all.gateway)
-  if (!cloudModel && !has(want.kind, want.model)) {
+  if (want.model !== undefined && !cloudModel && !has(want.kind, want.model)) {
     if (known.catalog.models.some(m => m.kind === want.kind && m.workflow !== 'unsupported')) list.push({ id: 'model', kind: want.kind })
     else list.push({ ...all.comfy, ok: false, now: all.comfy.ok ? `No ${want.kind} model yet` : all.comfy.now, steps: all.comfy.steps.map((s, i, a) => (i === a.length - 1 ? { ...s, done: false, links: s.links?.filter(([l]) => l.toLowerCase().startsWith(want.kind)) } : s)) })
   }

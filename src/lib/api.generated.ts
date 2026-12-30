@@ -506,6 +506,13 @@ export interface components {
              * @default
              */
             context: string;
+            /**
+             * Style
+             * @description random writes parts that vary as {a|b|c}
+             * @default normal
+             * @enum {string}
+             */
+            style: "normal" | "random";
         };
         /** RemoteModel */
         RemoteModel: {

@@ -2,7 +2,7 @@ import { Check, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isCloud } from '../lib/models'
 import type { Kind } from '../lib/types'
-import { useApp, type Job } from '../store'
+import { useApp, type Job, type Slot } from '../store'
 import { usePresence } from './usePresence'
 
 interface View { steps: string[]; at: number; part: number | null; note: string }
@@ -16,9 +16,18 @@ function read(job: Job): View | null {
   const cloud = isCloud(job.req.modelId)
   const first = job.stage !== 'making' || job.checked ? ['Refining prompt', ...(job.req.settings.check || job.stage === 'check' ? ['Your check'] : [])] : []
   const steps = [...first, ...(cloud ? ['Creating in the cloud'] : ['Loading model', 'Reading prompt', thing[job.req.kind], 'Finishing']), 'Ready']
-  if (job.stage === 'refining') return { steps, at: 0, part: null, note: '' }
-  if (job.stage === 'check') return { steps, at: 1, part: null, note: 'Waiting for you' }
-  const { stage, value, max } = job.progress
+  const n = job.stage === 'making' ? job.slots.length : job.req.settings.count
+  const batch = [...first, `Creating ${n} ${job.req.kind === 'image' ? 'images' : 'songs'}`, 'Ready'], plan = n > 1 ? batch : steps
+  if (job.stage === 'refining') return { steps: plan, at: 0, part: null, note: '' }
+  if (job.stage === 'check') return { steps: plan, at: 1, part: null, note: 'Waiting for you' }
+  if (n > 1) {
+    const share = ({ state, progress: p }: Slot) => (state === 'done' || state === 'failed' ? 1 : p.stage === 'finishing' ? 0.95 : p.stage === 'creating' && p.max ? 0.1 + 0.8 * (p.value / p.max) : 0)
+    return {
+      steps: batch, at: first.length,
+      part: job.slots.reduce((sum, s) => sum + share(s), 0) / n, note: `${job.slots.filter(s => s.state === 'done').length} of ${n} ready`,
+    }
+  }
+  const { stage, value, max } = job.slots[0].progress
   return {
     steps, at: first.length + Math.max(0, ORDER.indexOf(stage)), part: max ? value / max : null,
     note: stage === 'waiting' ? 'Waiting to start' : max ? `Step ${value} of ${max}` : '',
